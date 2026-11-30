@@ -18,8 +18,9 @@
   const SCRAMBLE = "!<>-_\\/[]{}=+*^?#%@$&01";
   const FONT = "'Courier New', ui-monospace, Menlo, monospace";
   const CHAR_ASPECT = 0.6;             // monospace glyph width ÷ height
-  const CHAR_SIZE = 9.5;               // character height in px: smaller = more detail
+  const DEFAULT_CHAR_SIZE = 8.5;       // character height in px: smaller = more detail
   const REVEAL_SECONDS = 3.4;
+  const BG_PHOTO_ALPHA = 0.14;         // subtle underlying portrait behind the ASCII grid
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const canvas = document.getElementById("portrait");
@@ -27,6 +28,11 @@
 
   let settings = window.PORTRAIT_SETTINGS || {};
   let theme = localStorage.getItem("ascii-theme") || "dark"; // "dark" | "paper"
+  let charSize = DEFAULT_CHAR_SIZE;
+  let animSpeed = 1.0;
+  let brightness = 0;
+  let contrast = 1.0;
+  let cleanBg = settings.adaptiveBackdrop !== false;
   let image = null;
   let cells = [];        // every visible character of the portrait
   let grid = [];         // grid[row][col] -> cell or null
@@ -34,9 +40,12 @@
   let cols = 0, rows = 0, cellW = 0, cellH = 0, offsetX = 0, offsetY = 0;
   let stage = { x: 0, y: 0, w: 0, h: 0 };   // the scene area (the whole window)
   let bg = { cols: 0, rows: 0, w: 0, h: 0, skip: null };
+  let bgPhoto = null;
   let mouseRadius = 180;
   let grain = null;
-  let startTime = performance.now();
+  const previewT = new URLSearchParams(location.search).get("t");
+  let animTime = previewT !== null ? parseFloat(previewT) || 0 : 0;
+  let lastNow = performance.now();
   let debug = false;
 
   // Mouse: raw position, a smoothed position that glides after it, and a 0..1
@@ -81,13 +90,15 @@
     stage = { x: 0, y: 0, w: W, h: H };
 
     // Portrait fills the frame height and runs off the bottom edge, like a film close-up.
+    const face = settings.face || { x: 0.5, y: 0.35, w: 0.22, h: 0.28 };
     const imgAspect = image.width / image.height;
-    const portraitH = W >= H ? stage.h * (imgAspect > 1 ? 1.0 : 1.1) : Math.min(stage.h * 0.9, (stage.w * 0.96) / imgAspect);
-    rows = clamp(Math.round(portraitH / CHAR_SIZE), 40, 130);   // chunky but detailed characters
+    const portraitH = W >= H ? stage.h * (imgAspect > 1 ? 1.0 : 1.15) : Math.min(stage.h * 0.9, (stage.w * 0.96) / imgAspect);
+    rows = clamp(Math.round(portraitH / charSize), 40, 185);   // chunky to fine detailed characters
     cols = Math.round((rows * imgAspect) / CHAR_ASPECT);
     cellH = portraitH / rows; cellW = cellH * CHAR_ASPECT;
+    const yShift = Math.max(0, (face.y || 0.35) - 0.38) * 0.82;
     offsetX = stage.x + (stage.w - cols * cellW) / 2;
-    offsetY = W >= H ? stage.y + stage.h * 0.04 : stage.y + (stage.h - rows * cellH) / 2;
+    offsetY = W >= H ? stage.y + stage.h * (0.04 - yShift) : stage.y + (stage.h - rows * cellH) / 2;
     mouseRadius = Math.max(100, stage.h * 0.16);
 
     // Shrink the photo to one pixel per character and read the pixels.
@@ -107,13 +118,49 @@
       return sum / n;
     };
 
-    // Background = transparent pixels, plus near-white pixels connected to the
-    // photo's border (flood fill), so plain white backdrops disappear too.
+    const fcx = face.x * cols, fcy = face.y * rows;
+    const hand = settings.hand && settings.hand.length > 2 ? settings.hand : null;
+    const fingers = (settings.fingers || []).map((line) => line.map(([x, y]) => [x * cols, y * rows]));
+    const ignorePolys = settings.ignore || [];
+    const bodyPolys = settings.body || [];
+
+    // Sample top-border wall color for adaptive backdrop flood-fill when enabled.
+    let bgR = 255, bgG = 255, bgB = 255, bgLum = 1, hasWallSample = false;
+    if (cleanBg) {
+      const rs = [], gs = [], bs = [];
+      for (let c = 0; c < cols; c++) {
+        const j = c * 4;
+        if (px[j + 3] >= 200 && lumAt(c, 0) > 0.35) { rs.push(px[j]); gs.push(px[j + 1]); bs.push(px[j + 2]); }
+      }
+      if (rs.length >= Math.max(4, cols * 0.25)) {
+        rs.sort((a, b) => a - b); gs.sort((a, b) => a - b); bs.sort((a, b) => a - b);
+        const mid = Math.floor(rs.length * 0.5);
+        bgR = rs[mid]; bgG = gs[mid]; bgB = bs[mid];
+        bgLum = (0.299 * bgR + 0.587 * bgG + 0.114 * bgB) / 255;
+        hasWallSample = true;
+      }
+    }
+
+    // Background = transparent pixels, near-white pixels connected to the photo's border,
+    // or uniform wall/ignored border regions when Clean BG is enabled.
     const isBackdrop = (c, r) => {
       const j = (r * cols + c) * 4;
       if (px[j + 3] < 200) return true;
       const sat = Math.max(px[j], px[j + 1], px[j + 2]) - Math.min(px[j], px[j + 1], px[j + 2]);
-      return lumAt(c, r) > 0.8 && sat < 30;
+      const l = lumAt(c, r);
+      if (l > 0.8 && sat < 30) return true;
+      if (!cleanBg) return false;
+      const fx = c / cols, fy = r / rows;
+      const fd = Math.hypot((c - fcx) / (face.w * cols), (r - fcy) / (face.h * rows));
+      if (fd < 1.02) return false;
+      if (hand && pointInPoly(fx, fy, hand)) return false;
+      if (bodyPolys.some((poly) => pointInPoly(fx, fy, poly))) return false;
+      if (ignorePolys.some((poly) => pointInPoly(fx, fy, poly))) return true;
+      if (hasWallSample && bgLum <= 0.82) {
+        return l > 0.40 && sat < 86 &&
+               Math.abs(px[j] - bgR) < 52 && Math.abs(px[j + 1] - bgG) < 52 && Math.abs(px[j + 2] - bgB) < 52;
+      }
+      return false;
     };
     const bgMask = new Uint8Array(cols * rows);
     const stack = [];
@@ -127,8 +174,6 @@
     }
     const bgAt = (c, r) => c < 0 || r < 0 || c >= cols || r >= rows ? r < rows : bgMask[r * cols + c];
 
-    const hand = settings.hand && settings.hand.length > 2 ? settings.hand : null;
-    const fingers = (settings.fingers || []).map((line) => line.map(([x, y]) => [x * cols, y * rows]));
     // Distance from cell (c, r) to a finger line, plus position along it (0..1).
     const distToLine = (c, r, pts) => {
       let best = 1e9, bestU = 0, total = 0, run = 0;
@@ -144,8 +189,6 @@
       return [best, bestU];
     };
 
-    const face = settings.face || { x: 0.5, y: 0.35, w: 0.22, h: 0.28 };
-    const fcx = face.x * cols, fcy = face.y * rows;
     cells = []; grid = Array.from({ length: rows }, () => new Array(cols).fill(null));
 
     for (let r = 0; r < rows; r++) {
@@ -163,8 +206,10 @@
         const cell = { c, r, R, G, B, lum };
         // Face oval distance (1 = on the edge). Hair = darker cells outside the face.
         const fd = Math.hypot((c - fcx) / (face.w * cols), (r - fcy) / (face.h * rows));
-        const onBody = (settings.body || []).some((poly) => pointInPoly(c / cols, r / rows, poly));
-        cell.hair = fd > 1 && lum < 0.33 && !onBody ? clamp((fd - 1) * 1.4, 0, 1) * smooth(fcy - face.h * rows, rows * 0.7, r) : 0;
+        const onBody = bodyPolys.some((poly) => pointInPoly(c / cols, r / rows, poly));
+        cell.hair = fd > 1.32 && base < 0.36 && !onBody && !inHand
+          ? clamp((fd - 1.32) * 1.1, 0, 1) * smooth(fcy - face.h * rows, rows * 0.7, r)
+          : 0;
         cell.body = r / rows;   // 0 at the top → 1 at the bottom (used for breathing)
         // Reveal from the face outwards, with a little randomness.
         cell.delay = 0.4 + clamp(fd / 3.2, 0, 1) * (REVEAL_SECONDS - 1.2) + hash(c, r) * 0.6;
@@ -239,13 +284,40 @@
       const f = smooth(0, FEATHER, dist[k.r * cols + k.c]);
       k.fade = f;
       if (k.hair) {
-        const loose = f < 0.9;
-        const active = hash(k.strand, 4) > 0.75 || (loose && hash(k.strand, 5) > 0.4);
-        k.sAmp = active ? (0.6 + hash(k.strand, 3) * 0.9) * (0.3 + 0.7 * k.windSide) : 0.08;
+        const loose = f < 0.85;
+        const active = hash(k.strand, 4) > 0.72 || (loose && hash(k.strand, 5) > 0.35);
+        const edgeWeight = loose ? (0.9 - f * 0.65) : 0.14;
+        k.sAmp = (active ? (0.3 + hash(k.strand, 3) * 0.45) * (0.3 + 0.7 * k.windSide) : 0.05) * edgeWeight;
       }
     }
 
-    addFlyaways();
+    // Build subtle feathered background photo layer to sit behind the ASCII grid.
+    const mask = document.createElement("canvas");
+    mask.width = cols; mask.height = rows;
+    const mctx = mask.getContext("2d");
+    const mimg = mctx.createImageData(cols, rows);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        const a = bgMask[i] ? 0 : smooth(0, FEATHER, dist[i]);
+        mimg.data[i * 4 + 3] = Math.round(a * 255);
+      }
+    }
+    mctx.putImageData(mimg, 0, 0);
+
+    bgPhoto = document.createElement("canvas");
+    bgPhoto.width = Math.max(120, Math.round(cols * cellW * 0.5));
+    bgPhoto.height = Math.max(120, Math.round(rows * cellH * 0.5));
+    const pctx = bgPhoto.getContext("2d");
+    pctx.save();
+    pctx.filter = "blur(4px)";
+    pctx.drawImage(mask, 0, 0, bgPhoto.width, bgPhoto.height);
+    pctx.filter = "none";
+    pctx.globalCompositeOperation = "source-in";
+    pctx.drawImage(image, 0, 0, bgPhoto.width, bgPhoto.height);
+    pctx.restore();
+
+    addFlyaways(hasWallSample && bgLum <= 0.82 ? Math.min(0.42, bgLum - 0.16) : 0.8);
     applyTheme();
     buildEyes();
   }
@@ -254,7 +326,7 @@
   // They are only a pixel or two wide, so we look at the photo in finer detail (4×4 samples
   // per character), measure how much of each background spot is covered by dark hair, and
   // work out which way the strand runs so it can be drawn as - / | \ .
-  function addFlyaways() {
+  function addFlyaways(darkThreshold = 0.8) {
     const SUB = 4, w = cols * SUB, h = rows * SUB;
     const hi = document.createElement("canvas");
     hi.width = w; hi.height = h;
@@ -262,15 +334,17 @@
     hctx.drawImage(image, 0, 0, w, h);
     const d = hctx.getImageData(0, 0, w, h).data;
     const dark = new Uint8Array(w * h);
+    const ignorePolys = cleanBg ? (settings.ignore || []) : [];
     for (let i = 0; i < w * h; i++) {
       const j = i * 4;
       if (d[j + 3] < 128) continue;
-      if ((0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2]) / 255 < 0.8) dark[i] = 1;
+      if ((0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2]) / 255 < darkThreshold) dark[i] = 1;
     }
     const face = settings.face || { x: 0.5 };
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         if (grid[r][c]) continue;   // already a normal character
+        if (ignorePolys.some((poly) => pointInPoly(c / cols, r / rows, poly))) continue;
         // Skip spots touching the hair's solid edge, otherwise the edge itself would be traced
         // as an outline. Real flyaways reach further out than that.
         let touching = false;
@@ -319,10 +393,11 @@
     document.body.dataset.theme = theme;
     for (const cell of cells) {
       const { lum, R, G, B } = cell;
-      // High contrast: shadows thin out, skin and highlights become bright solid glyphs.
-      const n = clamp(((theme === "dark" ? lum : 1 - lum) - 0.04) / 0.92, 0, 1);
+      // High contrast + brightness adjustment: shadows thin out, skin and highlights become bright solid glyphs.
+      const adjustedLum = clamp((lum - 0.5) * contrast + 0.5 + brightness, 0, 1);
+      const n = clamp(((theme === "dark" ? adjustedLum : 1 - adjustedLum) - 0.04) / 0.92, 0, 1);
       // Dark hair still gets light strokes; edge characters get lighter so the outline dissolves.
-      const ink = (0.2 + 0.8 * Math.pow(n, 0.85)) * (0.45 + 0.55 * cell.fade);
+      const ink = (0.10 + 0.90 * Math.pow(n, 0.9)) * (0.45 + 0.55 * cell.fade);
       cell.ink = ink;
       cell.ch = cell.wisp || RAMP[clamp(Math.round(ink * (RAMP.length - 1)), 0, RAMP.length - 1)];
 
@@ -330,10 +405,14 @@
       const grey = (R + G + B) / 3, sat = 1.35;
       let r = grey + (R - grey) * sat, g = grey + (G - grey) * sat, b = grey + (B - grey) * sat;
       const m = Math.max(r, g, b, 1);
-      const value = theme === "dark" ? 120 + ink * 135 : 110 - ink * 100;
+      const value = theme === "dark"
+        ? clamp(58 + Math.pow(ink, 0.9) * 197 + brightness * 90, 18, 255)
+        : clamp(120 - ink * 112 - brightness * 50, 0, 240);
       r = clamp((r / m) * value, 0, 255) | 0; g = clamp((g / m) * value, 0, 255) | 0; b = clamp((b / m) * value, 0, 255) | 0;
       cell.color = `rgb(${r},${g},${b})`;
     }
+    const themeBtn = document.getElementById("themeBtn");
+    if (themeBtn) themeBtn.textContent = theme === "dark" ? "Dark" : "Paper";
     // Film grain texture, made once.
     grain = document.createElement("canvas");
     grain.width = grain.height = 160;
@@ -380,8 +459,12 @@
   function frame(now) {
     requestAnimationFrame(frame);
     const W = window.innerWidth, H = window.innerHeight;
-    const t = (now - startTime) / 1000;
-    const motion = calib && !calib.done ? 0 : reduceMotion ? 0.2 : 1;   // hold still during set-up
+    const dt = Math.min(Math.max((now - lastNow) / 1000, 0), 0.1);
+    lastNow = now;
+    const calibrating = calib && !calib.done;
+    if (!calibrating) animTime += dt * animSpeed;
+    const t = calibrating ? 60 : animTime;
+    const motion = calibrating ? 0 : reduceMotion ? 0.2 : 1;   // hold still during set-up
     const dark = theme === "dark";
     const S = stage;
 
@@ -416,6 +499,15 @@
     ctx.scale(zoom, zoom);
     ctx.translate(-fx, -fy);
 
+    // Subtle underlying background photo behind the ASCII characters.
+    if (bgPhoto && BG_PHOTO_ALPHA > 0) {
+      const reveal = smooth(0.25, REVEAL_SECONDS * 0.9, t);
+      ctx.save();
+      ctx.globalAlpha = (dark ? BG_PHOTO_ALPHA : BG_PHOTO_ALPHA * 0.55) * reveal;
+      ctx.drawImage(bgPhoto, offsetX, offsetY, cols * cellW, rows * cellH);
+      ctx.restore();
+    }
+
     // Screen → portrait space (so the cursor lines up even while zoomed).
     const toWorld = (sx, sy) => [(sx - fx - driftX) / zoom + fx, (sy - fy - driftY) / zoom + fy];
     const [mx, my] = toWorld(mouse.sx, mouse.sy);
@@ -444,7 +536,7 @@
     for (let i = ripples.length - 1; i >= 0; i--) if (t - ripples[i].t > 2.5) ripples.splice(i, 1);
     const rippleWorld = ripples.map((rp) => { const [x, y] = toWorld(rp.x, rp.y); return { x, y, age: t - rp.t }; });
 
-    ctx.font = `bold ${cellH * 1.1}px ${FONT}`;
+    ctx.font = `bold ${cellH * 0.96}px ${FONT}`;
     ctx.textBaseline = "top";
     let lastStyle = "";
     const glowing = [];   // characters to re-draw with a light overlay
@@ -477,9 +569,9 @@
         const w = cell.hair * motion * cell.sAmp;
         const sp = cell.sSpeed, ph = cell.sPhase;
         const gust = Math.pow(0.5 + 0.5 * Math.sin(t * sp + ph - cell.r * 0.09), 2);   // 0..1
-        const flutter = Math.sin(t * sp * 3.1 + cell.r * 0.35 + ph * 2) * 0.25;
-        x += (wind.x * gust * 2.4 + flutter) * w * cellW;
-        y += (wind.y * gust * 2.4) * w * cellH * 0.6;
+        const flutter = Math.sin(t * sp * 3.1 + cell.r * 0.35 + ph * 2) * 0.2;
+        x += (wind.x * gust * 1.15 + flutter) * w * cellW;
+        y += (wind.y * gust * 1.15) * w * cellH * 0.5;
       }
 
       // Fingers: a dark gap between them, a brighter core, and a glint that runs
@@ -621,7 +713,7 @@
     bctx.drawImage(canvas, 0, 0, bloom.width, bloom.height);
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = 0.6;
+    ctx.globalAlpha = 0.42;
     ctx.filter = "blur(5px)";
     ctx.drawImage(bloom, 0, 0, W, H);
     ctx.restore();
@@ -651,12 +743,41 @@
   }
 
   // ---------- Loading photos ----------
+  const controls = document.getElementById("controls");
+  const adjustPanel = document.getElementById("adjustPanel");
+  const showUiBtn = document.getElementById("showUiBtn");
+
+  function replay(initial = false) {
+    animTime = initial && previewT !== null ? parseFloat(previewT) || 0 : 0;
+    lastNow = performance.now();
+    ripples.length = 0;
+  }
+
+  function exportFrame() {
+    const dpr = canvas.width / window.innerWidth;
+    const out = document.createElement("canvas");
+    out.width = Math.round(stage.w * dpr); out.height = Math.round(stage.h * dpr);
+    out.getContext("2d").drawImage(canvas, stage.x * dpr, stage.y * dpr, out.width, out.height, 0, 0, out.width, out.height);
+    const a = document.createElement("a");
+    a.download = "animated-ascii-portrait.png"; a.href = out.toDataURL("image/png"); a.click();
+  }
+
+  function toggleFullscreen() {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }
+
   function load(src, newSettings) {
     const img = new Image();
     img.onload = () => {
       image = img;
       if (newSettings) settings = newSettings;
-      startTime = performance.now();
+      if (controls) controls.hidden = false;
+      if (showUiBtn) showUiBtn.hidden = true;
+      replay(true);
       build();
     };
     img.src = src;
@@ -672,12 +793,12 @@
     if (!file || !file.type.startsWith("image/")) return;
     const reader = new FileReader();
     reader.onload = () => {
-      // A new photo: keep the wind/clothing defaults, but eyes and hand are unknown until set up.
+      // A new photo: keep wind defaults, reset eyes/face/hand until calibrated with Setup Eyes (C).
       const base = window.PORTRAIT_SETTINGS || {};
-      load(reader.result, { face: base.face || { x: 0.5, y: 0.42, w: 0.18, h: 0.28 }, wind: base.wind });
+      load(reader.result, { face: { x: 0.5, y: 0.42, w: 0.18, h: 0.28 }, wind: base.wind || { x: 1, y: -0.2 } });
       if (welcome) welcome.hidden = true;
-      showToast("Photo loaded. Press <b>C</b> and click your eyes and chin to switch on blinking and eye-tracking.");
-      setTimeout(() => { if (!calib) showToast(""); }, 8000);
+      showToast("Photo loaded. Click <b>Setup Eyes</b> (or press <b>C</b>) and click eyes &amp; chin for blinking and eye-tracking.");
+      setTimeout(() => { if (!calib) showToast(""); }, 7000);
     };
     reader.readAsDataURL(file);
   }
@@ -685,6 +806,8 @@
   window.addEventListener("drop", (e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
   const picker = document.getElementById("picker");
   if (picker) picker.addEventListener("change", () => loadFile(picker.files[0]));
+  const uploadInput = document.getElementById("uploadInput");
+  if (uploadInput) uploadInput.addEventListener("change", () => { loadFile(uploadInput.files[0]); uploadInput.value = ""; });
 
   // ---------- Set-up mode (press C): click left eye, right eye, chin ----------
   let calib = null;
@@ -694,7 +817,6 @@
   function startCalib() {
     if (!image) return;
     calib = { pts: [] };
-    startTime = performance.now() - 60000;   // skip the intro so the camera stands still
     showToast(`Set-up 1/3: click ${CALIB_STEPS[0]}. <i>(Esc to cancel)</i>`);
   }
   function calibClick(x, y) {
@@ -720,6 +842,98 @@
     calib = { done: true };
   }
 
+  // ---------- Minimal UI Controls ----------
+  const densityInput = document.getElementById("densityInput");
+  const densityVal = document.getElementById("densityVal");
+  const speedInput = document.getElementById("speedInput");
+  const speedVal = document.getElementById("speedVal");
+  const brightnessInput = document.getElementById("brightnessInput");
+  const brightnessVal = document.getElementById("brightnessVal");
+  const contrastInput = document.getElementById("contrastInput");
+  const contrastVal = document.getElementById("contrastVal");
+  const cleanBgBtn = document.getElementById("cleanBgBtn");
+  const themeBtn = document.getElementById("themeBtn");
+  const adjustBtn = document.getElementById("adjustBtn");
+  const fullscreenBtn = document.getElementById("fullscreenBtn");
+
+  const syncControlLabels = () => {
+    if (densityVal) densityVal.textContent = charSize <= 6.5 ? "Fine" : charSize <= 9.5 ? "Medium" : "Chunky";
+    if (speedVal) speedVal.textContent = `${animSpeed.toFixed(1)}x`;
+    if (brightnessVal) brightnessVal.textContent = `${brightness > 0 ? "+" : ""}${Math.round(brightness * 100)}`;
+    if (contrastVal) contrastVal.textContent = contrast.toFixed(2);
+    if (cleanBgBtn) cleanBgBtn.classList.toggle("active", cleanBg);
+    if (themeBtn) themeBtn.textContent = theme === "dark" ? "Dark" : "Paper";
+  };
+
+  if (densityInput) {
+    densityInput.addEventListener("input", () => {
+      charSize = 18.5 - parseFloat(densityInput.value);
+      syncControlLabels();
+      build();
+    });
+  }
+  if (speedInput) {
+    speedInput.addEventListener("input", () => {
+      animSpeed = parseFloat(speedInput.value);
+      syncControlLabels();
+    });
+  }
+  if (brightnessInput) {
+    brightnessInput.addEventListener("input", () => {
+      brightness = parseFloat(brightnessInput.value) / 100;
+      syncControlLabels();
+      applyTheme();
+    });
+  }
+  if (contrastInput) {
+    contrastInput.addEventListener("input", () => {
+      contrast = parseFloat(contrastInput.value);
+      syncControlLabels();
+      applyTheme();
+    });
+  }
+  document.getElementById("replayBtn")?.addEventListener("click", () => replay(false));
+  document.getElementById("exportBtn")?.addEventListener("click", exportFrame);
+  fullscreenBtn?.addEventListener("click", toggleFullscreen);
+  document.addEventListener("fullscreenchange", () => {
+    const fs = !!document.fullscreenElement;
+    if (fullscreenBtn) { fullscreenBtn.textContent = fs ? "Exit Full" : "Fullscreen"; fullscreenBtn.classList.toggle("active", fs); }
+  });
+  adjustBtn?.addEventListener("click", () => {
+    if (!adjustPanel) return;
+    adjustPanel.hidden = !adjustPanel.hidden;
+    adjustBtn.classList.toggle("active", !adjustPanel.hidden);
+  });
+  cleanBgBtn?.addEventListener("click", () => {
+    cleanBg = !cleanBg;
+    syncControlLabels();
+    build();
+  });
+  themeBtn?.addEventListener("click", () => {
+    theme = theme === "dark" ? "paper" : "dark";
+    localStorage.setItem("ascii-theme", theme);
+    applyTheme();
+  });
+  document.getElementById("calibBtn")?.addEventListener("click", startCalib);
+  document.getElementById("resetBtn")?.addEventListener("click", () => {
+    charSize = DEFAULT_CHAR_SIZE; animSpeed = 1.0; brightness = 0; contrast = 1.0;
+    if (densityInput) densityInput.value = String(18.5 - charSize);
+    if (speedInput) speedInput.value = "1";
+    if (brightnessInput) brightnessInput.value = "0";
+    if (contrastInput) contrastInput.value = "1";
+    syncControlLabels();
+    build();
+  });
+  document.getElementById("hideUiBtn")?.addEventListener("click", () => {
+    if (controls) controls.hidden = true;
+    if (showUiBtn) showUiBtn.hidden = false;
+  });
+  showUiBtn?.addEventListener("click", () => {
+    if (controls) controls.hidden = false;
+    showUiBtn.hidden = true;
+  });
+  syncControlLabels();
+
   // ---------- Interaction ----------
   const setMouse = (x, y) => {
     if (!mouse.active && mouse.presence < 0.05) { mouse.sx = x; mouse.sy = y; }  // no swoop in from far away
@@ -729,24 +943,23 @@
   document.addEventListener("pointerleave", () => { mouse.active = false; });
   window.addEventListener("blur", () => { mouse.active = false; });
   window.addEventListener("pointerdown", (e) => {
-    if (e.target.closest && e.target.closest("#welcome, #toast pre")) return;
+    if (e.target.closest && e.target.closest("#welcome, #toast pre, #controls, #showUiBtn")) return;
     if (calib && calib.done) { calib = null; showToast(""); return; }
     if (calib) { calibClick(e.clientX, e.clientY); return; }
     setMouse(e.clientX, e.clientY);
-    ripples.push({ x: e.clientX, y: e.clientY, t: (performance.now() - startTime) / 1000 });
+    ripples.push({ x: e.clientX, y: e.clientY, t: animTime });
   });
   window.addEventListener("keydown", (e) => {
     const k = e.key.toLowerCase();
     if (k === "t") { theme = theme === "dark" ? "paper" : "dark"; localStorage.setItem("ascii-theme", theme); applyTheme(); }
-    if (k === "s") {   // save the current frame
-      const dpr = canvas.width / window.innerWidth;
-      const out = document.createElement("canvas");
-      out.width = Math.round(stage.w * dpr); out.height = Math.round(stage.h * dpr);
-      out.getContext("2d").drawImage(canvas, stage.x * dpr, stage.y * dpr, out.width, out.height, 0, 0, out.width, out.height);
-      const a = document.createElement("a");
-      a.download = "animated-ascii-portrait.png"; a.href = out.toDataURL("image/png"); a.click();
+    if (k === "s") exportFrame();
+    if (k === "r") replay(false);
+    if (k === "f") toggleFullscreen();
+    if (k === "h" && image) {
+      const hide = controls && !controls.hidden;
+      if (controls) controls.hidden = hide;
+      if (showUiBtn) showUiBtn.hidden = !hide;
     }
-    if (k === "r") startTime = performance.now();
     if (k === "d") debug = !debug;
     if (k === "c") startCalib();
     if (k === "escape" && calib) { calib = null; showToast(""); }

@@ -20,6 +20,51 @@
 
   <div id="toast" hidden></div>
 
+  <!-- Minimal, collapsible control dock -->
+  <div id="controls" hidden>
+    <div id="adjustPanel" hidden>
+      <div class="ctrl-row">
+        <label for="densityInput">Density</label>
+        <input id="densityInput" type="range" min="5.5" max="13" step="0.5" value="10" />
+        <span id="densityVal">Medium</span>
+      </div>
+      <div class="ctrl-row">
+        <label for="speedInput">Speed</label>
+        <input id="speedInput" type="range" min="0.3" max="2.5" step="0.1" value="1" />
+        <span id="speedVal">1.0x</span>
+      </div>
+      <div class="ctrl-row">
+        <label for="brightnessInput">Brightness</label>
+        <input id="brightnessInput" type="range" min="-35" max="35" step="1" value="0" />
+        <span id="brightnessVal">0</span>
+      </div>
+      <div class="ctrl-row">
+        <label for="contrastInput">Contrast</label>
+        <input id="contrastInput" type="range" min="0.6" max="1.8" step="0.05" value="1" />
+        <span id="contrastVal">1.00</span>
+      </div>
+      <div class="ctrl-actions">
+        <button id="cleanBgBtn" type="button" class="chip active" title="Toggle adaptive background removal">Clean BG</button>
+        <button id="themeBtn" type="button" class="chip" title="Toggle Dark / Paper theme (T)">Dark</button>
+        <button id="calibBtn" type="button" class="chip" title="Click eyes & chin to calibrate (C)">Setup Eyes</button>
+        <button id="resetBtn" type="button" class="chip" title="Reset sliders">Reset</button>
+      </div>
+    </div>
+
+    <div class="dock">
+      <label class="dock-btn" title="Upload your own photo">
+        Upload
+        <input id="uploadInput" type="file" accept="image/*" hidden />
+      </label>
+      <button id="replayBtn" type="button" class="dock-btn" title="Replay animation (R)">Replay</button>
+      <button id="adjustBtn" type="button" class="dock-btn" title="Density, speed, brightness & contrast">Adjust</button>
+      <button id="exportBtn" type="button" class="dock-btn" title="Download frame as PNG (S)">Export</button>
+      <button id="fullscreenBtn" type="button" class="dock-btn" title="Toggle fullscreen (F)">Fullscreen</button>
+      <button id="hideUiBtn" type="button" class="dock-btn icon-only" title="Hide / Show controls (H)">×</button>
+    </div>
+  </div>
+  <button id="showUiBtn" type="button" hidden title="Show controls (H)">Controls</button>
+
   <script src="portrait.js"></script>
   <!-- Your own photo + settings (created by tools/embed-photo.js, never committed) -->
   <script src="my-portrait.js" onerror="this.remove()"></script>
