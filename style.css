@@ -9,7 +9,8 @@ html, body {
 }
 body[data-theme="paper"] { background: #f2f2f2; }
 
-#portrait { position: fixed; inset: 0; display: block; cursor: crosshair; }
+#portrait { position: fixed; inset: 0; display: block; cursor: crosshair; z-index: 0; }
+#flowers { position: fixed; inset: 0; display: block; pointer-events: none; z-index: 2; }
 
 #welcome {
   position: fixed;

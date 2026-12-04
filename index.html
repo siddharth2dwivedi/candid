@@ -1,19 +1,36 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Animated ASCII Portrait</title>
   <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="glass.css" />
 </head>
+
 <body>
   <canvas id="portrait" aria-label="An animated portrait drawn with ASCII characters"></canvas>
+  <canvas id="flowers" aria-hidden="true"></canvas>
+
+  <aside id="lyricPanel" aria-live="polite" hidden>
+    <div class="lyric-meta">
+      <span id="lyricTime">0:17 / 1:16</span>
+      <span id="syncBadge" hidden>Sync 0/11 · Enter</span>
+    </div>
+    <div class="lyric-lines">
+      <p id="lyricPrev" class="lyric-line prev"></p>
+      <p id="lyricCurr" class="lyric-line current"></p>
+      <p id="lyricNext" class="lyric-line next"></p>
+    </div>
+    <p id="lyricHint" class="lyric-hint">Click Play or press Space to listen</p>
+  </aside>
 
   <!-- Shown only when no photo is embedded yet -->
   <div id="welcome" hidden>
     <h1>Animated ASCII Portrait</h1>
     <p>Turn any photo into a living, breathing portrait made of characters.<br />
-       Your photo stays on your computer: nothing is uploaded.</p>
+      Your photo stays on your computer: nothing is uploaded.</p>
     <label class="button">Choose a photo<input id="picker" type="file" accept="image/*" hidden /></label>
     <p class="small">or drop one anywhere on this page</p>
   </div>
@@ -52,14 +69,21 @@
     </div>
 
     <div class="dock">
+      <button id="playBtn" type="button" class="dock-btn" title="Play / Pause song clip (Space)">Play</button>
+      <button id="muteBtn" type="button" class="dock-btn" title="Mute / Unmute (M)">Mute</button>
+      <label class="dock-vol" title="Volume">
+        <input id="volumeInput" type="range" min="0" max="1" step="0.05" value="0.85" aria-label="Volume" />
+      </label>
+      <button id="flowersBtn" type="button" class="dock-btn active" title="Toggle ASCII flowers (F)">Flowers</button>
       <label class="dock-btn" title="Upload your own photo">
         Upload
         <input id="uploadInput" type="file" accept="image/*" hidden />
       </label>
-      <button id="replayBtn" type="button" class="dock-btn" title="Replay animation (R)">Replay</button>
-      <button id="adjustBtn" type="button" class="dock-btn" title="Density, speed, brightness & contrast">Adjust</button>
+      <button id="replayBtn" type="button" class="dock-btn" title="Replay animation & song (R)">Replay</button>
+      <button id="adjustBtn" type="button" class="dock-btn"
+        title="Density, speed, brightness & contrast">Adjust</button>
       <button id="exportBtn" type="button" class="dock-btn" title="Download frame as PNG (S)">Export</button>
-      <button id="fullscreenBtn" type="button" class="dock-btn" title="Toggle fullscreen (F)">Fullscreen</button>
+      <button id="fullscreenBtn" type="button" class="dock-btn" title="Toggle fullscreen">Fullscreen</button>
       <button id="hideUiBtn" type="button" class="dock-btn icon-only" title="Hide / Show controls (H)">×</button>
     </div>
   </div>
@@ -69,5 +93,8 @@
   <!-- Your own photo + settings (created by tools/embed-photo.js, never committed) -->
   <script src="my-portrait.js" onerror="this.remove()"></script>
   <script src="animated-ascii.js"></script>
+  <script src="flowers.js"></script>
+  <script src="lyrics.js"></script>
 </body>
+
 </html>

@@ -1,0 +1,200 @@
+/*
+ * Frosted-glass lyric panel beside the portrait (or bottom on narrow phones).
+ * Sits above the ASCII portrait and flowers, never covering the face or eyes.
+ */
+#lyricPanel {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(340px, 24vw);
+  padding: 22px 24px;
+  border-radius: 22px;
+  z-index: 6;
+
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+
+  font-family: "Nirmala UI", "Kohinoor Devanagari", "Noto Sans Devanagari", "Mangal", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: rgba(255, 255, 255, 0.92);
+  pointer-events: auto;
+  transition: opacity 0.35s ease, background 0.3s ease, border-color 0.3s ease;
+}
+
+#lyricPanel[hidden] {
+  display: none;
+}
+
+#lyricPanel[data-side="right"] {
+  right: clamp(20px, 3.5vw, 56px);
+  left: auto;
+}
+
+#lyricPanel[data-side="left"] {
+  left: clamp(20px, 3.5vw, 56px);
+  right: auto;
+}
+
+.lyric-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.52);
+}
+
+#syncBadge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(247, 178, 196, 0.2);
+  border: 1px solid rgba(247, 178, 196, 0.45);
+  color: #ffd1dc;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: none;
+}
+
+#syncBadge[hidden] {
+  display: none;
+}
+
+.lyric-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 150px;
+  justify-content: center;
+}
+
+.lyric-line {
+  margin: 0;
+  line-height: 1.45;
+  transition: opacity 0.45s ease, transform 0.45s ease, color 0.45s ease;
+  word-wrap: break-word;
+}
+
+.lyric-line.prev,
+.lyric-line.next {
+  font-size: clamp(0.84rem, 1.02vw, 0.95rem);
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.44);
+  opacity: 0.65;
+  transform: translateY(0);
+}
+
+.lyric-line.current {
+  font-size: clamp(1.08rem, 1.4vw, 1.34rem);
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.98);
+  text-shadow: 0 1px 16px rgba(255, 232, 240, 0.22);
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.lyric-line.entering {
+  opacity: 0.25;
+  transform: translateY(5px);
+}
+
+.lyric-hint {
+  margin-top: 12px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.lyric-hint[hidden] {
+  display: none;
+}
+
+/* Paper theme contrast */
+body[data-theme="paper"] #lyricPanel {
+  background: rgba(255, 255, 255, 0.64);
+  border-color: rgba(0, 0, 0, 0.12);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  color: rgba(20, 20, 24, 0.92);
+}
+
+body[data-theme="paper"] .lyric-meta,
+body[data-theme="paper"] .lyric-hint {
+  color: rgba(20, 20, 24, 0.55);
+}
+
+body[data-theme="paper"] .lyric-line.prev,
+body[data-theme="paper"] .lyric-line.next {
+  color: rgba(20, 20, 24, 0.45);
+}
+
+body[data-theme="paper"] .lyric-line.current {
+  color: rgba(16, 16, 20, 0.98);
+  text-shadow: none;
+}
+
+body[data-theme="paper"] #syncBadge {
+  background: rgba(201, 83, 116, 0.14);
+  border-color: rgba(201, 83, 116, 0.4);
+  color: #9e2f4e;
+}
+
+/* Narrow phone screens: dock cleanly at bottom, below the face */
+@media (max-width: 760px) {
+  #lyricPanel,
+  #lyricPanel[data-side="left"],
+  #lyricPanel[data-side="right"] {
+    top: auto;
+    left: 50%;
+    right: auto;
+    bottom: 108px;
+    transform: translateX(-50%);
+    width: min(92vw, 370px);
+    padding: 12px 15px;
+    border-radius: 18px;
+  }
+
+  .lyric-meta {
+    margin-bottom: 5px;
+    font-size: 10px;
+  }
+
+  .lyric-lines {
+    min-height: 68px;
+    gap: 5px;
+  }
+
+  .lyric-line.prev,
+  .lyric-line.next {
+    font-size: 0.78rem;
+  }
+
+  .lyric-line.current {
+    font-size: 0.98rem;
+  }
+
+  .lyric-hint {
+    margin-top: 6px;
+    font-size: 10px;
+  }
+}
+
+/* Volume slider inside existing dock */
+.dock-vol {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+}
+
+.dock-vol input[type="range"] {
+  width: 58px;
+  accent-color: #f0f0f0;
+  cursor: pointer;
+}
+
+body[data-theme="paper"] .dock-vol input[type="range"] {
+  accent-color: #181818;
+}

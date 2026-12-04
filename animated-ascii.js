@@ -534,7 +534,7 @@
     const chestX = offsetX + cols * cellW * 0.5;
 
     for (let i = ripples.length - 1; i >= 0; i--) if (t - ripples[i].t > 2.5) ripples.splice(i, 1);
-    const rippleWorld = ripples.map((rp) => { const [x, y] = toWorld(rp.x, rp.y); return { x, y, age: t - rp.t }; });
+    const rippleWorld = ripples.map((rp) => { const [x, y] = toWorld(rp.x, rp.y); return { x, y, age: t - rp.t, soft: !!rp.soft }; });
 
     ctx.font = `bold ${cellH * 0.96}px ${FONT}`;
     ctx.textBaseline = "top";
@@ -608,15 +608,16 @@
         }
       }
 
-      // Click ripples: an expanding ring that lifts and lights the characters.
+      // Click ripples (and subtle lyric-line pulses): an expanding ring that lifts and lights the characters.
       for (const rp of rippleWorld) {
-        const radius = rp.age * 420;
+        const radius = rp.age * (rp.soft ? 320 : 420);
         const rdx = x - rp.x, rdy = y - rp.y, rd = Math.hypot(rdx, rdy);
-        const band = 1 - Math.abs(rd - radius) / 50;
+        const band = 1 - Math.abs(rd - radius) / (rp.soft ? 75 : 50);
         if (band > 0) {
           const k = band * band * (1 - rp.age / 2.5);
-          x += (rdx / (rd || 1)) * k * 10; y += (rdy / (rd || 1)) * k * 10;
-          glow = Math.max(glow, k);
+          const push = rp.soft ? 2.5 : 10;
+          x += (rdx / (rd || 1)) * k * push; y += (rdy / (rd || 1)) * k * push;
+          glow = Math.max(glow, k * (rp.soft ? 0.45 : 1));
         }
       }
 
@@ -751,13 +752,20 @@
     animTime = initial && previewT !== null ? parseFloat(previewT) || 0 : 0;
     lastNow = performance.now();
     ripples.length = 0;
+    if (!initial) {
+      window.ASCIIFlowers?.replay();
+      window.ASCIILyrics?.replay(true);
+    }
   }
 
   function exportFrame() {
     const dpr = canvas.width / window.innerWidth;
     const out = document.createElement("canvas");
     out.width = Math.round(stage.w * dpr); out.height = Math.round(stage.h * dpr);
-    out.getContext("2d").drawImage(canvas, stage.x * dpr, stage.y * dpr, out.width, out.height, 0, 0, out.width, out.height);
+    const octx = out.getContext("2d");
+    octx.drawImage(canvas, stage.x * dpr, stage.y * dpr, out.width, out.height, 0, 0, out.width, out.height);
+    const flowerCanvas = window.ASCIIFlowers?.isEnabled() ? window.ASCIIFlowers.getCanvas() : null;
+    if (flowerCanvas) octx.drawImage(flowerCanvas, 0, 0, out.width, out.height);
     const a = document.createElement("a");
     a.download = "animated-ascii-portrait.png"; a.href = out.toDataURL("image/png"); a.click();
   }
@@ -892,6 +900,9 @@
       applyTheme();
     });
   }
+  document.getElementById("flowersBtn")?.addEventListener("click", () => {
+    window.ASCIIFlowers?.toggle();
+  });
   document.getElementById("replayBtn")?.addEventListener("click", () => replay(false));
   document.getElementById("exportBtn")?.addEventListener("click", exportFrame);
   fullscreenBtn?.addEventListener("click", toggleFullscreen);
@@ -943,7 +954,7 @@
   document.addEventListener("pointerleave", () => { mouse.active = false; });
   window.addEventListener("blur", () => { mouse.active = false; });
   window.addEventListener("pointerdown", (e) => {
-    if (e.target.closest && e.target.closest("#welcome, #toast pre, #controls, #showUiBtn")) return;
+    if (e.target.closest && e.target.closest("#welcome, #toast pre, #controls, #showUiBtn, #lyricPanel")) return;
     if (calib && calib.done) { calib = null; showToast(""); return; }
     if (calib) { calibClick(e.clientX, e.clientY); return; }
     setMouse(e.clientX, e.clientY);
@@ -954,11 +965,11 @@
     if (k === "t") { theme = theme === "dark" ? "paper" : "dark"; localStorage.setItem("ascii-theme", theme); applyTheme(); }
     if (k === "s") exportFrame();
     if (k === "r") replay(false);
-    if (k === "f") toggleFullscreen();
+    if (k === "f") window.ASCIIFlowers?.toggle();
     if (k === "h" && image) {
       const hide = controls && !controls.hidden;
       if (controls) controls.hidden = hide;
-      if (showUiBtn) showUiBtn.hidden = !hide;
+      if (showUiBtn) showUiBtn.hidden = true;
     }
     if (k === "d") debug = !debug;
     if (k === "c") startCalib();
@@ -966,6 +977,20 @@
   });
   let resizeTimer;
   window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(build, 150); });
+
+  window.ASCIIPortrait = {
+    replay: () => replay(false),
+    pulse: () => {
+      if (!image) return;
+      const f = settings.face || { x: 0.5, y: 0.45 };
+      ripples.push({
+        x: offsetX + f.x * cols * cellW,
+        y: offsetY + f.y * rows * cellH,
+        t: animTime,
+        soft: true,
+      });
+    },
+  };
 
   build();   // size the canvas right away, even before a photo is chosen
   if (window.PORTRAIT_SRC) load(window.PORTRAIT_SRC);
