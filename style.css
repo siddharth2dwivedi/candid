@@ -189,3 +189,165 @@ body[data-theme="paper"] .ctrl-actions { border-top-color: rgba(0, 0, 0, 0.08); 
   .dock { width: 100%; border-radius: 16px; padding: 6px; gap: 4px; }
   .dock-btn { padding: 5px 8px; font-size: 11px; }
 }
+
+/* Floating boxless lyrics (no background, border, blur, shadow box, radius, or padding) */
+#lyricPanel {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  background: none;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: 0;
+  padding: 0;
+  font-family: "Nirmala UI", "Kohinoor Devanagari", "Noto Sans Devanagari", "Mangal", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: rgba(255, 255, 255, 0.94);
+  text-align: left;
+  pointer-events: none;
+}
+
+#lyricPanel[hidden] { display: none; }
+
+.lyric-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  justify-content: center;
+}
+
+.lyric-line {
+  margin: 0;
+  padding: 0;
+  line-height: 1.25;
+  transition: opacity 0.45s ease, transform 0.45s ease, color 0.45s ease;
+  overflow-wrap: break-word;
+}
+
+.lyric-line.prev,
+.lyric-line.next {
+  font-size: var(--lyric-sub-size, clamp(16px, 1.92vw, 31px));
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.54);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95), 0 0 16px rgba(0, 0, 0, 0.9);
+  opacity: 0.72;
+  transform: translateY(0);
+}
+
+.lyric-line.current {
+  font-size: var(--lyric-size, clamp(26px, 3.2vw, 52px));
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.98);
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.96), 0 0 24px rgba(255, 236, 244, 0.36);
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.lyric-line.entering {
+  opacity: 0.2;
+  transform: translateY(5px);
+}
+
+.lyric-line.next:empty { display: none; }
+
+.lyric-untyped {
+  visibility: hidden;
+}
+
+.lyric-cursor {
+  display: inline-block;
+  width: 0;
+  overflow: visible;
+  position: relative;
+  vertical-align: baseline;
+  border: none;
+  outline: none;
+  box-shadow: none;
+}
+
+.lyric-cursor[hidden] {
+  display: none;
+}
+
+.lyric-cursor-bar {
+  display: inline-block;
+  width: 2px;
+  height: 0.9em;
+  background: currentColor;
+  vertical-align: -0.08em;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  animation: lyricBlink 0.85s steps(1, end) infinite;
+}
+
+@keyframes lyricBlink {
+  0%, 49% { opacity: 0.95; }
+  50%, 100% { opacity: 0; }
+}
+
+#syncBadge {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(20, 20, 22, 0.78);
+  border: 1px solid rgba(247, 178, 196, 0.45);
+  color: #ffd1dc;
+  font: 600 11px/1.3 ui-monospace, Menlo, monospace;
+  letter-spacing: 0.03em;
+}
+#syncBadge[hidden] { display: none; }
+
+.play-hint {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.56);
+  padding-right: 4px;
+  white-space: nowrap;
+}
+.play-hint[hidden] { display: none; }
+
+.dock-vol {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+}
+.dock-vol input[type="range"] {
+  width: 58px;
+  accent-color: #f0f0f0;
+  cursor: pointer;
+}
+
+body[data-theme="paper"] #lyricPanel { color: rgba(18, 18, 22, 0.94); }
+body[data-theme="paper"] .lyric-line.prev,
+body[data-theme="paper"] .lyric-line.next {
+  color: rgba(20, 20, 24, 0.48);
+  text-shadow: 0 1px 8px rgba(255, 255, 255, 0.9);
+}
+body[data-theme="paper"] .lyric-line.current {
+  color: rgba(14, 14, 18, 0.98);
+  text-shadow: 0 1px 12px rgba(255, 255, 255, 0.95), 0 0 18px rgba(255, 255, 255, 0.65);
+}
+body[data-theme="paper"] .play-hint { color: rgba(20, 20, 24, 0.58); }
+body[data-theme="paper"] .dock-vol input[type="range"] { accent-color: #181818; }
+body[data-theme="paper"] #syncBadge {
+  background: rgba(245, 245, 245, 0.88);
+  border-color: rgba(201, 83, 116, 0.4);
+  color: #9e2f4e;
+}
+
+@media (max-width: 760px) {
+  #lyricPanel {
+    top: auto;
+    transform: translateX(-50%);
+    text-align: left;
+  }
+  .lyric-lines { gap: 6px; }
+}

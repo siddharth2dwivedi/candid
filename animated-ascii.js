@@ -320,6 +320,7 @@
     addFlyaways(hasWallSample && bgLum <= 0.82 ? Math.min(0.42, bgLum - 0.16) : 0.8);
     applyTheme();
     buildEyes();
+    window.dispatchEvent(new Event("portrait-layout"));
   }
 
   // Flyaway hairs: thin strands that reach out over the photo's white background.
@@ -989,6 +990,22 @@
         t: animTime,
         soft: true,
       });
+    },
+    getBounds: () => {
+      if (!image || !cells.length) return null;
+      let minC = cols, maxC = 0, minR = rows, maxR = 0;
+      for (const k of cells) {
+        if (k.c < minC) minC = k.c;
+        if (k.c > maxC) maxC = k.c;
+        if (k.r < minR) minR = k.r;
+        if (k.r > maxR) maxR = k.r;
+      }
+      return {
+        left: offsetX + minC * cellW,
+        right: offsetX + (maxC + 1) * cellW,
+        top: offsetY + minR * cellH,
+        bottom: offsetY + (maxR + 1) * cellH,
+      };
     },
   };
 
